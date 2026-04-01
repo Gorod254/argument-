@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ARGUMENT TV | LIVE</title>
+    <style>
+        :root { --main-red: #ff3b30; --bg-black: #000000; --card-bg: #121212; --text-gray: #8e8e93; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg-black); color: white; margin: 0; padding: 0; }
+        
+        header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #0a0a0a; border-bottom: 2px solid var(--main-red); sticky; top: 0; z-index: 100; }
+        .logo img { height: 35px; display: block; }
+        .clock-section { text-align: right; line-height: 1.2; }
+        #clock { font-size: 20px; font-weight: 800; letter-spacing: -1px; }
+        #date { font-size: 11px; color: var(--text-gray); text-transform: uppercase; }
+
+        .video-container { width: 100%; position: relative; padding-bottom: 56.25%; background: #000; box-shadow: 0 4px 15px rgba(255,59,48,0.2); }
+        .video-container iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; }
+
+        .info-bar { background: #1c1c1e; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; border-bottom: 1px solid #333; }
+        .weather-temp { font-weight: 700; color: var(--main-red); }
+
+        .news-container { padding: 15px; }
+        .news-header { font-size: 12px; font-weight: 900; color: var(--main-red); margin-bottom: 15px; text-transform: uppercase; letter-spacing: 2px; border-left: 3px solid var(--main-red); padding-left: 10px; }
+        .news-item { background: var(--card-bg); margin-bottom: 10px; padding: 15px; border-radius: 12px; transition: 0.2s; border: 1px solid #1c1c1e; }
+        .news-item:active { transform: scale(0.98); background: #1a1a1a; }
+        .news-item a { text-decoration: none; color: #fff; font-size: 15px; font-weight: 600; line-height: 1.4; display: block; }
+        .news-meta { font-size: 11px; color: var(--text-gray); margin-top: 8px; display: flex; align-items: center; gap: 8px; }
+        .source-tag { background: #333; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 9px; text-transform: uppercase; }
+        
+        #loader { text-align: center; color: var(--text-gray); padding: 40px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo">
+        <img src="logo.png" alt="ARGUMENT TV" onerror="this.src='https://via.placeholder.com/150x40/000000/ff3b30?text=ARGUMENT+TV'">
+    </div>
+    <div class="clock-section">
+        <div id="clock">00:00:00</div>
+        <div id="date">...</div>
+    </div>
+</header>
+
+<div class="video-container">
+    <iframe src="https://www.youtube.com/embed/live_stream?channel=UC4SZoBaL95nh0LP_GAIP9Iw&autoplay=1&mute=1" allowfullscreen></iframe>
+</div>
+
+<div class="info-bar">
+    <span id="location">Визначаємо локацію...</span>
+    <span id="weather" class="weather-temp">--°C</span>
+</div>
+
+<div class="news-container">
+    <div class="news-header">Стрічка подій</div>
+    <div id="loader">Завантаження новин Суспільного та УП...</div>
+    <div id="news-list"></div>
+</div>
+
+<script>
+    // 1. ГОДИННИК
+    function updateClock() {
+        const now = new Date();
+        document.getElementById('clock').textContent = now.toLocaleTimeString('uk-UA');
+        document.getElementById('date').textContent = now.toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short' });
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // 2. ПОГОДА (Авто-локація)
+    async function fetchWeather() {
+        try {
+            const geo = await fetch('https://ipapi.co/json/').then(r => r.json());
+            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${geo.latitude}&longitude=${geo.longitude}&current_weather=true`);
+            const data = await res.json();
+            document.getElementById('location').textContent = geo.city;
+            document.getElementById('weather').textContent = `${Math.round(data.current_weather.temperature)}°C`;
+        } catch (e) { document.getElementById('location').textContent = "Україна"; }
+    }
+    fetchWeather();
+
+    // 3. АГРЕГАТОР (Суспільне + УП)
+    async function fetchAllNews() {
+        const sources = [
+            { name: 'Суспільне', url: 'https://suspilne.media/rss/9.rss' },
+            { name: 'Укр. Правда', url: 'https://www.pravda.com.ua/rss/' }
+        ];
+
+        try {
+            let allItems = [];
+            for (let source of sources) {
+                const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}`);
+                const data = await res.json();
+                const items = data.items.map(item => ({ ...item, sourceName: source.name }));
+                allItems = [...allItems, ...items];
+            }
+
+            // Сортування за часом
+            allItems.sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
+
+            const container = document.getElementById('news-list');
+            document.getElementById('loader').style.display = 'none';
+            container.innerHTML = '';
+
+            allItems.slice(0, 15).forEach(item => {
+                const time = new Date(item.pubDate).toLocaleTimeString('uk-UA', {hour: '2-digit', minute:'2-digit'});
+                container.innerHTML += `
+                    <div class="news-item">
+                        <a href="${item.link}" target="_blank">${item.title}</a>
+                        <div class="news-meta">
+                            <span class="source-tag">${item.sourceName}</span>
+                            <span>${time}</span>
+                        </div>
+                    </div>
+                `;
+            });
+        } catch (e) { document.getElementById('loader').textContent = "Помилка зв'язку з сервером новин"; }
+    }
+    fetchAllNews();
+    setInterval(fetchAllNews, 300000); // Оновлення раз на 5 хв
+</script>
+
+</body>
+</html>
